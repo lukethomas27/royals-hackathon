@@ -47,7 +47,23 @@ interface RawCatalogObject {
   present_at_all_locations?: boolean;
   present_at_location_ids?: string[];
   absent_at_location_ids?: string[];
+  modifier_list_data?: {
+    name?: string; selection_type?: string; modifier_type?: string;
+    min_selected_modifiers?: number; max_selected_modifiers?: number;
+    allow_quantities?: boolean; modifiers?: RawCatalogObject[];
+  };
+  modifier_data?: {
+    name?: string; price_money?: { amount: number; currency: string };
+    on_by_default?: boolean;
+    location_overrides?: { location_id: string; price_money?: { amount: number; currency: string }; sold_out?: boolean }[];
+  };
   item_data?: {
+    modifier_list_info?: {
+      modifier_list_id: string; enabled?: boolean;
+      min_selected_modifiers?: number; max_selected_modifiers?: number;
+      allow_quantities?: string;
+      modifier_overrides?: { modifier_id: string; on_by_default?: boolean }[];
+    }[];
     name?: string;
     description?: string;
     description_plaintext?: string;
@@ -151,12 +167,16 @@ async function fetchLiveCatalog(
   for (const obj of liveItems) {
     const cat = pickCategoryId(obj.item_data!);
     if (cat) refIds.add(cat);
+    for (const info of obj.item_data!.modifier_list_info ?? []) {
+      if (info.enabled !== false) refIds.add(info.modifier_list_id);
+    }
     for (const t of obj.item_data!.tax_ids ?? []) refIds.add(t);
     for (const imageId of obj.item_data!.image_ids ?? []) refIds.add(imageId);
   }
 
   const categories: Record<string, SquareCatalogCategory> = {};
   const taxesById: Record<string, SquareCatalogTax> = {};
+  const modifierListsById: Record<string, RawCatalogObject> = {};
   const imagesById: Record<string, string> = {};
   if (refIds.size > 0) {
     const batch = await squareRequest<BatchRetrieveResponse>("/v2/catalog/batch-retrieve", {
@@ -164,6 +184,7 @@ async function fetchLiveCatalog(
       body: JSON.stringify({ object_ids: Array.from(refIds), include_related_objects: false }),
     });
     for (const obj of batch.objects ?? []) {
+      if (obj.type === "MODIFIER_LIST" && !obj.is_deleted) modifierListsById[obj.id] = obj;
       if (obj.type === "CATEGORY" && obj.category_data?.name) {
         categories[obj.id] = { id: obj.id, name: obj.category_data.name };
       }
@@ -208,6 +229,29 @@ async function fetchLiveCatalog(
       categoryId,
       categoryName: categoryId ? categories[categoryId]?.name ?? null : null,
       taxIds: d.tax_ids ?? [],
+      modifierLists: (d.modifier_list_info ?? []).filter((info) => info.enabled !== false).map((info) => {
+        const rawList = modifierListsById[info.modifier_list_id];
+        const list = rawList?.modifier_list_data;
+        const inherit = (info.min_selected_modifiers ?? -1) === -1 && (info.max_selected_modifiers ?? -1) === -1;
+        const min = inherit ? list?.min_selected_modifiers : info.min_selected_modifiers;
+        const max = inherit ? list?.max_selected_modifiers : info.max_selected_modifiers;
+        return {
+          id: info.modifier_list_id,
+          name: list?.name ?? "Options unavailable",
+          min: Math.max(0, min ?? 0),
+          max: max !== undefined && max >= 0 ? max : list?.selection_type === "SINGLE" ? 1 : 0,
+          allowQuantities: info.allow_quantities === "YES" || (info.allow_quantities !== "NO" && !!list?.allow_quantities),
+          // Never silently order an item whose required customization is unknown.
+          unavailable: !list || list.modifier_type === "TEXT" || !!rawList && !presentAtLocation(rawList, locationId),
+          modifiers: (list?.modifiers ?? []).flatMap((raw) => {
+            const m = raw.modifier_data;
+            const override = m?.location_overrides?.find((o) => o.location_id === locationId);
+            if (!m || raw.is_deleted || override?.sold_out || raw.absent_at_location_ids?.includes(locationId)) return [];
+            return [{ id: raw.id, name: m.name ?? "Option", priceMoney: override?.price_money ?? m.price_money ?? null,
+              onByDefault: info.modifier_overrides?.find((o) => o.modifier_id === raw.id)?.on_by_default ?? m.on_by_default ?? false }];
+          }),
+        };
+      }),
       // ecom_visibility: VISIBLE / UNAVAILABLE both seen live (Hot Dog,
       // Highballs, Cotton Candy are UNAVAILABLE at the launch stands).
       onlineVisible: (d.ecom_visibility ?? "VISIBLE") === "VISIBLE",

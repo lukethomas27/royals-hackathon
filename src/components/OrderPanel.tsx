@@ -11,21 +11,9 @@ import OptionPickerSheet from "./OptionPickerSheet";
 import SeatPromptSheet, { DeliverySeat, isSeatComplete } from "./SeatPromptSheet";
 import { primeChime, TrackedOrder } from "@/lib/trackedOrders";
 
-// Display order for live category names (Square reporting categories).
-// Matching is fuzzy on purpose — names are Eventium's and may be renamed.
-// Unmatched categories render after these in the order Square returned them.
-const CATEGORY_DISPLAY_ORDER: RegExp[] = [
-  /^food/i,
-  /^snack/i,
-  /^sweet/i,
-  /^beer/i,
-  /wine|cider|cooler/i,
-  /^liquor/i,
-  /^na bev(?! pst)/i,
-  /^na bev pst/i,
-  /^extra/i,
-  /^other$/i,
-];
+import { cartLineKey, modifierNames, unitPrice } from "@/lib/square/modifiers";
+import { ModifierSelection } from "@/lib/square/types";
+import { groupMenu } from "@/lib/menuGroups";
 
 /** Public config the server hands the browser for the Web Payments SDK. */
 export interface SquareClientConfig {
@@ -233,22 +221,7 @@ export default function OrderPanel({
     };
   }, [phase, needsCard, square?.applicationId, square?.environment, stand.locationId]);
 
-  const grouped = useMemo(() => {
-    const groups = new Map<string, SquareCatalogItem[]>();
-    for (const item of items) {
-      const key = item.categoryName ?? "Other";
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(item);
-    }
-    // Square returns items in catalog order, which puts "NA Bev PST Exempt"
-    // first. Present food first, then snacks, then drinks; any category name
-    // we don't recognise keeps its live order after those.
-    const rank = (name: string) => {
-      const i = CATEGORY_DISPLAY_ORDER.findIndex((re) => re.test(name));
-      return i === -1 ? CATEGORY_DISPLAY_ORDER.length : i;
-    };
-    return new Map([...groups.entries()].sort(([a], [b]) => rank(a) - rank(b)));
-  }, [items]);
+  const grouped = useMemo(() => groupMenu(items), [items]);
 
   // Live busyness when we have it, otherwise the simulated heat (dev only).
   // No wait estimate: this account gives no queue depth and no prep times —
@@ -267,9 +240,10 @@ export default function OrderPanel({
     return () => clearTimeout(t);
   }, [justAdded]);
 
-  function addToCart(item: SquareCatalogItem, variationId: string, qty = 1) {
+  function addToCart(item: SquareCatalogItem, variationId: string, qty = 1, modifiers: ModifierSelection[] = []) {
     const variation = item.variations.find((v) => v.id === variationId);
     if (!variation) return;
+    const key = cartLineKey({ variation, modifiers });
     setJustAdded((prev) => ({ itemId: item.id, nonce: (prev?.nonce ?? 0) + 1 }));
     const optionName = item.variations.length > 1 && variation.name.trim() ? ` (${variation.name.trim()})` : "";
     setAddedAnnouncement(`Added ${qty} ${item.name}${optionName} to your cart.`);
@@ -277,13 +251,13 @@ export default function OrderPanel({
     // go to one Square location.
     onCartStandChange(stand.locationId);
     setCart((prev) => {
-      const existing = prev.find((l) => l.variation.id === variationId);
+      const existing = prev.find((l) => cartLineKey(l) === key);
       if (existing) {
         return prev.map((l) =>
-          l.variation.id === variationId ? { ...l, quantity: Math.min(20, l.quantity + qty) } : l
+          cartLineKey(l) === key ? { ...l, quantity: Math.min(20, l.quantity + qty) } : l
         );
       }
-      return [...prev, { item, variation, quantity: Math.min(20, qty) }];
+      return [...prev, { item, variation, modifiers, quantity: Math.min(20, qty) }];
     });
   }
 
@@ -305,17 +279,17 @@ export default function OrderPanel({
   function onAddPress(item: SquareCatalogItem) {
     const sellable = item.variations.filter((v) => !v.soldOut);
     if (sellable.length === 0) return;
-    if (item.variations.length > 1) {
+    if (item.variations.length > 1 || item.modifierLists?.length) {
       setPickerItem(item);
       return;
     }
     addToCart(item, sellable[0].id);
   }
 
-  function changeQty(variationId: string, delta: number) {
+  function changeQty(key: string, delta: number) {
     setCart((prev) =>
       prev
-        .map((l) => (l.variation.id === variationId ? { ...l, quantity: l.quantity + delta } : l))
+        .map((l) => (cartLineKey(l) === key ? { ...l, quantity: Math.min(20, l.quantity + delta) } : l))
         .filter((l) => l.quantity > 0)
     );
   }
@@ -325,7 +299,7 @@ export default function OrderPanel({
   // The running figure in the menu is a sum of Square's own prices. No tax is
   // calculated anywhere in this app — the checkout total comes from Square.
   const subtotal = useMemo(
-    () => cart.reduce((sum, l) => sum + (l.variation.priceMoney?.amount ?? 0) * l.quantity, 0),
+    () => cart.reduce((sum, l) => sum + unitPrice(l) * l.quantity, 0),
     [cart]
   );
 
@@ -335,7 +309,7 @@ export default function OrderPanel({
     for (const l of cart) m.set(l.item.id, (m.get(l.item.id) ?? 0) + l.quantity);
     return m;
   }, [cart]);
-  const cartKey = cart.map((l) => `${l.variation.id}x${l.quantity}`).join(",");
+  const cartKey = cart.map((l) => `${cartLineKey(l)}x${l.quantity}`).join(",");
   const quoteKey = `${cartKey}|${promoApplied ?? ""}#${retryNonce}`;
   const quoteCurrent = quoteState?.key === quoteKey ? quoteState : null;
   const quote = quoteCurrent?.quote ?? null;
@@ -354,7 +328,7 @@ export default function OrderPanel({
       body: JSON.stringify({
         locationId: stand.locationId,
         promoCode: promoApplied,
-        lines: cart.map((l) => ({ itemId: l.item.id, variationId: l.variation.id, quantity: l.quantity })),
+        lines: cart.map((l) => ({ itemId: l.item.id, variationId: l.variation.id, quantity: l.quantity, modifiers: l.modifiers })),
       }),
     })
       .then(async (res) => {
@@ -445,7 +419,7 @@ export default function OrderPanel({
           locationId: stand.locationId,
           customerPhone: phone,
           recipientName: name.trim(),
-          lines: cart.map((l) => ({ itemId: l.item.id, variationId: l.variation.id, quantity: l.quantity })),
+          lines: cart.map((l) => ({ itemId: l.item.id, variationId: l.variation.id, quantity: l.quantity, modifiers: l.modifiers })),
           seat: stand.role === "in_seat" ? seat : null,
           sourceId,
           promoCode: promoApplied,
@@ -484,7 +458,7 @@ export default function OrderPanel({
   }
 
   const seatIncomplete =
-    stand.role === "in_seat" && (seatConfig?.mode === "unavailable" || !seat.section || !seat.row || !seat.seat);
+    stand.role === "in_seat" && (!seatConfig || seatConfig.mode === "unavailable" || !seatConfig.validSections.includes(seat.section) || !isSeatComplete(seat));
   const placeDisabled =
     submitting ||
     !quote ||
@@ -501,7 +475,7 @@ export default function OrderPanel({
         item={detailItem}
         taxesById={taxesById}
         canOrder={canOrder}
-        onAdd={(variationId, qty) => addToCart(detailItem, variationId, qty)}
+        onAdd={(variationId, qty, modifiers) => addToCart(detailItem, variationId, qty, modifiers)}
         onClose={() => setDetailItem(null)}
       />
     );
@@ -623,13 +597,14 @@ export default function OrderPanel({
               .map(([cat, catItems]) => (
               <div key={cat} className="mb-5">
                 <p className="menu-cat an-label">{cat}</p>
+                {cat === "COMBO" && catItems.length === 0 && !loading && <p>No combo items available yet.</p>}
                 <div className="menu-grid">
                   {catItems.map((item) => {
                     const alcoholic = isAlcoholicItem(item, taxesById);
                     const first = item.variations.find((v) => !v.soldOut) ?? item.variations[0];
                     const price = first?.priceMoney?.amount ?? 0;
                     const soldOut = item.variations.every((v) => v.soldOut);
-                    const hasOptions = item.variations.length > 1;
+                    const hasOptions = item.variations.length > 1 || !!item.modifierLists?.length;
                     const pricesVary = new Set(item.variations.map((v) => v.priceMoney?.amount ?? 0)).size > 1;
                     const inCart = qtyByItem.get(item.id) ?? 0;
                     // A one-option item in the cart gets a −/+ stepper on the
@@ -671,7 +646,7 @@ export default function OrderPanel({
                             {alcoholic && <span className="menu-tile-19 an-label">19+</span>}
                           </span>
                           {hasOptions && (
-                            <span className="menu-tile-options">{item.variations.length} options</span>
+                            <span className="menu-tile-options">{item.modifierLists?.length ? "Customize" : `${item.variations.length} options`}</span>
                           )}
                         </button>
                         {singleLine ? (
@@ -679,7 +654,7 @@ export default function OrderPanel({
                             <button
                               type="button"
                               className="an-tap"
-                              onClick={() => changeQty(singleLine.variation.id, -1)}
+                              onClick={() => changeQty(cartLineKey(singleLine), -1)}
                               aria-label={`Remove one ${item.name}`}
                             >
                               −
@@ -736,15 +711,15 @@ export default function OrderPanel({
             <div>
               <h3 className="text-sm font-semibold mb-2" style={{ color: "var(--text-secondary)" }}>Your order</h3>
               {cart.map((l) => (
-                <div key={l.variation.id} className="flex items-center justify-between py-1.5 border-b" style={{ borderColor: "var(--border-subtle)" }}>
+                <div key={cartLineKey(l)} className="flex items-center justify-between py-1.5 border-b" style={{ borderColor: "var(--border-subtle)" }}>
                   <div>
-                    <div className="text-sm" style={{ color: "var(--text-primary)" }}>{l.item.name} — {l.variation.name.trim() || l.item.name}</div>
-                    <div className="text-xs" style={{ color: "var(--text-tertiary)" }}>{l.variation.priceMoney ? money(l.variation.priceMoney.amount) : ""}</div>
+                    <div className="text-sm" style={{ color: "var(--text-primary)" }}>{l.item.name} — {l.variation.name.trim() || l.item.name}{modifierNames(l) && <small className="block">{modifierNames(l)}</small>}</div>
+                    <div className="text-xs" style={{ color: "var(--text-tertiary)" }}>{money(unitPrice(l))}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => changeQty(l.variation.id, -1)} className="btn-qty w-6 h-6 rounded" aria-label="Remove one">−</button>
+                    <button type="button" onClick={() => changeQty(cartLineKey(l), -1)} className="btn-qty w-6 h-6 rounded" aria-label="Remove one">−</button>
                     <span className="text-sm w-4 text-center">{l.quantity}</span>
-                    <button type="button" onClick={() => changeQty(l.variation.id, 1)} className="btn-qty w-6 h-6 rounded" aria-label="Add one">+</button>
+                    <button type="button" onClick={() => changeQty(cartLineKey(l), 1)} className="btn-qty w-6 h-6 rounded" aria-label="Add one">+</button>
                   </div>
                 </div>
               ))}
@@ -823,7 +798,7 @@ export default function OrderPanel({
                   </p>
                 )}
                 <div className="grid grid-cols-3 gap-2">
-                  <select
+                  <select required
                     value={seat.section}
                     onChange={(e) => setSeat({ ...seat, section: e.target.value })}
                     aria-label="Section"
@@ -835,9 +810,9 @@ export default function OrderPanel({
                       <option key={sec} value={sec}>{sec}</option>
                     ))}
                   </select>
-                  <input placeholder="Row" value={seat.row} onChange={(e) => setSeat({ ...seat, row: e.target.value })}
+                  <input required aria-label="Row" placeholder="Row" value={seat.row} onChange={(e) => setSeat({ ...seat, row: e.target.value })}
                     className="rounded px-2 py-2 text-sm border" style={inputStyle} />
-                  <input placeholder="Seat" value={seat.seat} onChange={(e) => setSeat({ ...seat, seat: e.target.value })}
+                  <input required aria-label="Seat" placeholder="Seat" value={seat.seat} onChange={(e) => setSeat({ ...seat, seat: e.target.value })}
                     className="rounded px-2 py-2 text-sm border" style={inputStyle} />
                 </div>
               </div>
@@ -975,7 +950,7 @@ export default function OrderPanel({
         <OptionPickerSheet
           item={pickerItem}
           taxesById={taxesById}
-          onAdd={(variationId, qty) => addToCart(pickerItem, variationId, qty)}
+          onAdd={(variationId, qty, modifiers) => addToCart(pickerItem, variationId, qty, modifiers)}
           onClose={() => setPickerItem(null)}
         />
       )}

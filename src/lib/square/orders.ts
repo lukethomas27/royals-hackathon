@@ -85,6 +85,7 @@ function buildOrderPayload(req: OrderShape) {
       catalog_object_id: li.catalogObjectId,
       quantity: li.quantity,
       note: li.note,
+      ...(li.modifiers?.length ? { modifiers: li.modifiers.map((m) => ({ catalog_object_id: m.id, quantity: String(m.quantity) })) } : {}),
     })),
     ...(req.fullDiscountName
       ? {

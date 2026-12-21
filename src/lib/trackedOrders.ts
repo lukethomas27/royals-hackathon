@@ -8,6 +8,7 @@
 // Exposed as an external store for useSyncExternalStore: the server snapshot
 // is always empty, the client reads localStorage once and caches it.
 
+import { fanStandName } from "./square/standNames";
 import { useEffect, useSyncExternalStore } from "react";
 import { MAX_STATUS_IDS, OrderStage, OrderStatus, TERMINAL_STAGES } from "./orderStage";
 
@@ -43,7 +44,7 @@ function load(): TrackedOrder[] {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as TrackedOrder[]) : [];
     const cutoff = Date.now() - EXPIRE_MS;
-    return Array.isArray(parsed) ? parsed.filter((o) => o?.orderId && o.placedAt > cutoff) : [];
+    return Array.isArray(parsed) ? parsed.filter((o) => o?.orderId && o.placedAt > cutoff).map((o) => ({ ...o, standName: fanStandName(o.locationId, o.standName) })) : [];
   } catch {
     return [];
   }
