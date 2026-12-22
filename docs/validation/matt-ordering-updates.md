@@ -1,11 +1,19 @@
-# Matt Cooke ordering updates — local implementation handoff
+# Matt Cooke ordering updates — release handoff
 
-## Protected reviewer preview follow-up — 2026-12-21
+## Release status — 2026-12-22
 
-**No shareable link is ready yet. No deployment was made, so there is no
-running preview commit or reviewer access URL.** Work remains local on
-`feature/matt-ordering-updates` (base `0a6b282`, with the implementation and
-updated tests in the working tree).
+The implementation was merged through PR [#14](https://github.com/lukethomas27/royals-hackathon/pull/14)
+and is live at **https://royals-hackathon.vercel.app/** on production commit
+`7d56f4c9afe0716149c124b6970fed999bba501d` (merge of `f2b32ab`). The prior
+production deployment was commit `0a6b282fd5728ddfa91beb8e970ac2966d9d975e`.
+The URL was checked read-only in a fresh Chrome tab: the page shows MrMr Pizza
+& Fried Chicken, Salty’s Dogs & Hoagies, and Fan Deck Bar, with Concession 1
+absent. Ordering was closed at the time of the check, so no live checkout was
+attempted.
+
+The deployed app retains its existing production integrations. Do not use the
+production URL for transaction testing; use the local mock flow or the staffed
+retest below.
 
 ### Two-order regression verification
 
@@ -29,19 +37,15 @@ Repeat with the local mock server running:
 CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' npm run test:browser
 ```
 
-### Deployment paused — owner verification required
+### Earlier preview pause — historical record
 
-The user explicitly paused deployment. The only confirmed hosting reference
-is the existing app URL Luke shared: `royals-hackathon.vercel.app`. That URL
-is **not** a verified mock preview. Its owning Vercel team, authorization to
-use the project for a mock preview, and Matt/Lautaro's access are all
-unconfirmed. Historical references to Luke's team in this repository are
-not current proof of ownership or authorization.
+The earlier mock-preview-only pause was superseded by the release request.
+The production project was used through the existing GitHub/Vercel workflow;
+no new project was created and no Vercel settings were changed. The URL is
+not a mock environment.
 
-Do not deploy, guess the team, create a new project, make a preview public,
-or change production settings. Authentication and authenticator setup belong
-to the account owner. No further Vercel/authentication actions were taken
-following the pause.
+No Vercel authentication or project settings were changed. Access controls
+remain those configured by the project owner.
 
 The earlier read-only check found no `.vercel` project link or installed
 Vercel CLI in this checkout and no connected Vercel connector. The browser's
@@ -97,10 +101,9 @@ reviewer access, and run mobile checkout against the hosted mock APIs without
 browser API substitutions. Test modifiers, mandatory Fan Deck seat fields,
 two distinct orders and independent ready updates. Only then share the URL.
 
-Hosted fail-closed behavior, access protection, reviewer access, and the
-hosted mobile smoke test are **not verified**. There is no deployed preview
-commit or shareable preview URL. Production, main, live Square, printing,
-notification services and hosting ownership remain untouched.
+Hosted mock fail-closed behavior and a transaction smoke test were not run;
+production Square, payments, Redis, printing, and notifications were not
+called. The local mock checks remain the evidence for checkout behavior.
 
 The pending artwork/seating inputs and physical printing/phone sound/vibration
 checks remain separately listed below; they are not prerequisites for a
@@ -220,8 +223,9 @@ CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' npm r
 ```
 
 The browser test saves `royals-ready.png` in the OS temporary directory.
-**No test link has been deployed for this build.** The local URL is not a
-shared preview or a production release.
+The local URL is not a shared preview. The current review URL is the
+production URL listed in the release status above; do not place test orders on
+it.
 
 ## Inputs still needed
 
