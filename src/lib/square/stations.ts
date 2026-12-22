@@ -78,6 +78,9 @@ export function validateSeatSelection(
   selection: SeatSelection,
   validSections: string[]
 ): { ok: boolean; error?: string } {
+  if (!selection || typeof selection.section !== "string" || typeof selection.row !== "string" || typeof selection.seat !== "string") {
+    return { ok: false, error: "Seat section, row and seat are required for delivery." };
+  }
   if (!isValidSeatSection(selection.section, validSections)) {
     return {
       ok: false,

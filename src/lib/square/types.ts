@@ -44,7 +44,25 @@ export interface SquareCatalogCategory {
   name: string;
 }
 
+export interface ModifierSelection { id: string; quantity: number }
+export interface SquareModifier {
+  id: string;
+  name: string;
+  priceMoney: SquareMoney | null;
+  onByDefault: boolean;
+}
+export interface SquareModifierList {
+  id: string;
+  name: string;
+  min: number;
+  max: number; // 0 = unlimited
+  allowQuantities: boolean;
+  modifiers: SquareModifier[];
+  unavailable?: boolean;
+}
+
 export interface SquareCatalogItem {
+  modifierLists?: SquareModifierList[];
   id: string;
   name: string;
   description: string | null;
@@ -71,6 +89,7 @@ export interface SquareOrderLineItemInput {
   catalogObjectId: string; // the variation id
   quantity: string; // Square wants this as a string
   note?: string;
+  modifiers?: ModifierSelection[];
 }
 
 export interface SquareCreateOrderRequest {

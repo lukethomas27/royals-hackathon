@@ -1,5 +1,8 @@
 "use client";
 
+import ModifierPicker from "./ModifierPicker";
+import { defaultModifiers, modifierError, unitPrice } from "@/lib/square/modifiers";
+import { ModifierSelection } from "@/lib/square/types";
 import { useEffect, useRef, useState } from "react";
 import { SquareCatalogItem, SquareCatalogItemVariation, SquareCatalogTax } from "@/lib/square/types";
 import { isAlcoholicItem, is24ozVariation } from "@/lib/square/tax";
@@ -26,19 +29,21 @@ export default function ItemDetailSheet({
   item: SquareCatalogItem;
   taxesById: Record<string, SquareCatalogTax>;
   canOrder: boolean;
-  onAdd: (variationId: string, qty: number) => void;
+  onAdd: (variationId: string, qty: number, modifiers: ModifierSelection[]) => void;
   onClose: () => void;
 }) {
   const sellable = item.variations.filter((v) => !v.soldOut);
   const [variationId, setVariationId] = useState<string>(sellable[0]?.id ?? item.variations[0]?.id ?? "");
   const [qty, setQty] = useState(1);
+  const [modifiers, setModifiers] = useState(() => defaultModifiers(item));
+  const optionsError = modifierError(item, modifiers);
   const touchStartY = useRef<number | null>(null);
   const [dragY, setDragY] = useState(0);
 
   const variation: SquareCatalogItemVariation | undefined =
     item.variations.find((v) => v.id === variationId) ?? item.variations[0];
   const alcoholic = isAlcoholicItem(item, taxesById);
-  const unit = variation?.priceMoney?.amount ?? 0;
+  const unit = variation ? unitPrice({ item, variation, modifiers }) : 0;
 
   // Escape and the Android/browser back gesture both close the sheet.
   useEffect(() => {
@@ -122,6 +127,8 @@ export default function ItemDetailSheet({
               </div>
             )}
 
+            <ModifierPicker item={item} value={modifiers} onChange={setModifiers} />
+            {optionsError && <p role="status" className="px-4 text-sm">{optionsError}</p>}
             <div className="item-sheet-qty">
               <span className="an-label">Quantity</span>
               <div className="item-sheet-stepper">
@@ -153,10 +160,10 @@ export default function ItemDetailSheet({
           <button
             type="button"
             className="an-btn-primary an-tap w-full"
-            disabled={!canOrder || !variation || variation.soldOut}
+            disabled={!canOrder || !variation || variation.soldOut || !!optionsError}
             onClick={() => {
               if (!variation) return;
-              onAdd(variation.id, qty);
+              onAdd(variation.id, qty, modifiers);
               onClose();
             }}
             aria-label={`Add ${qty} ${item.name} to cart, ${money(unit * qty)}`}

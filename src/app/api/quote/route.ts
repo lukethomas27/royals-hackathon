@@ -1,5 +1,6 @@
+import { unitPrice } from "@/lib/square/modifiers";
 import { NextRequest, NextResponse } from "next/server";
-import { getStandByLocationId } from "@/lib/square/locations";
+import { getCustomerStand } from "@/lib/square/customerStands";
 import { calculateOrder } from "@/lib/square/orders";
 import { resolveCartLines, CartLineInput } from "@/lib/square/cart";
 import { validateAlcoholLimits } from "@/lib/square/tax";
@@ -23,7 +24,7 @@ interface QuoteRequestBody {
 export async function POST(req: NextRequest) {
   const body = (await req.json()) as QuoteRequestBody;
 
-  const stand = await getStandByLocationId(body.locationId);
+  const stand = await getCustomerStand(body.locationId);
   if (!stand) {
     return NextResponse.json({ error: "Unknown stand." }, { status: 400 });
   }
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
     // Local dev with no credentials: mirror createOrder's mock behaviour so
     // the flow stays demoable. Not a fallback for a failed live call.
     const subtotalCents = cart.cartLines.reduce(
-      (sum, l) => sum + (l.variation.priceMoney?.amount ?? 0) * l.quantity,
+      (sum, l) => sum + unitPrice(l) * l.quantity,
       0
     );
     const quote: SquareOrderQuote = {
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
       lineItems: cart.cartLines.map((l) => ({
         catalogObjectId: l.variation.id,
         quantity: String(l.quantity),
+        modifiers: l.modifiers,
       })),
       fulfillmentType: stand.role === "in_seat" ? "DELIVERY" : "PICKUP",
       seat: null,

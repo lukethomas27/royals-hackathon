@@ -9,7 +9,10 @@
     "lint": "eslint",
     "process-data": "npx tsx scripts/process-data.ts",
     "dev:sandbox": "node scripts/dev-sandbox.mjs",
-    "sandbox:seed": "npx tsx scripts/sandbox-seed.ts"
+    "sandbox:seed": "npx tsx scripts/sandbox-seed.ts",
+    "dev:mock": "node scripts/dev-mock.mjs",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:browser": "node tests/browser-check.mjs"
   },
   "dependencies": {
     "@upstash/redis": "^1.38.4",
@@ -26,6 +29,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
+    "playwright": "^1.63.0",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
     "typescript": "^5"

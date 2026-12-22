@@ -5,6 +5,8 @@
 // lines. Anything the client sends is a reference only — item and variation
 // IDs — and everything else is re-read from the live Square menu.
 
+import { modifierError } from "./modifiers";
+import { ModifierSelection } from "./types";
 import { getMenu } from "./catalog";
 import { CartLine } from "./tax";
 import { SquareCatalogTax } from "./types";
@@ -15,6 +17,7 @@ export interface CartLineInput {
   itemId: string;
   variationId: string;
   quantity: number;
+  modifiers?: ModifierSelection[];
 }
 
 export type CartResolution =
@@ -58,7 +61,10 @@ export async function resolveCartLines(
         error: `"${item?.name ?? line.itemId}" is no longer available.`,
       };
     }
-    cartLines.push({ item, variation, quantity: line.quantity });
+    const modifiers = line.modifiers ?? [];
+    const error = modifierError(item, modifiers);
+    if (error) return { ok: false, status: 400, error };
+    cartLines.push({ item, variation, quantity: line.quantity, modifiers });
   }
 
   return { ok: true, cartLines, taxesById };

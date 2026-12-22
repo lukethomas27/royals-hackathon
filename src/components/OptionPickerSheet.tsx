@@ -1,5 +1,8 @@
 "use client";
 
+import ModifierPicker from "./ModifierPicker";
+import { defaultModifiers, modifierError, unitPrice } from "@/lib/square/modifiers";
+import { ModifierSelection } from "@/lib/square/types";
 import { useEffect, useState } from "react";
 import { SquareCatalogItem, SquareCatalogTax } from "@/lib/square/types";
 import { isAlcoholicItem, is24ozVariation } from "@/lib/square/tax";
@@ -26,13 +29,15 @@ export default function OptionPickerSheet({
 }: {
   item: SquareCatalogItem;
   taxesById: Record<string, SquareCatalogTax>;
-  onAdd: (variationId: string, qty: number) => void;
+  onAdd: (variationId: string, qty: number, modifiers: ModifierSelection[]) => void;
   onClose: () => void;
 }) {
   const [variationId, setVariationId] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
+  const [modifiers, setModifiers] = useState(() => defaultModifiers(item));
+  const optionsError = modifierError(item, modifiers);
   const variation = item.variations.find((v) => v.id === variationId) ?? null;
-  const unit = variation?.priceMoney?.amount ?? 0;
+  const unit = variation ? unitPrice({ item, variation, modifiers }) : 0;
   const alcoholic = isAlcoholicItem(item, taxesById);
 
   useEffect(() => {
@@ -72,6 +77,7 @@ export default function OptionPickerSheet({
           </button>
         </div>
 
+        <div className="min-h-0 overflow-y-auto">
         <div className="opt-sheet-list" role="radiogroup" aria-label={`${item.name} options`}>
           {item.variations.map((v) => {
             const selected = v.id === variationId;
@@ -97,6 +103,9 @@ export default function OptionPickerSheet({
           })}
         </div>
 
+        <ModifierPicker item={item} value={modifiers} onChange={setModifiers} />
+        {optionsError && <p role="status" className="px-4 text-sm">{optionsError}</p>}
+        </div>
         <div className="opt-sheet-foot">
           <div className="item-sheet-stepper" aria-label="Quantity">
             <button
@@ -122,10 +131,10 @@ export default function OptionPickerSheet({
           <button
             type="button"
             className="an-btn-primary an-tap opt-sheet-add"
-            disabled={!variation || variation.soldOut}
+            disabled={!variation || variation.soldOut || !!optionsError}
             onClick={() => {
               if (!variation) return;
-              onAdd(variation.id, qty);
+              onAdd(variation.id, qty, modifiers);
               onClose();
             }}
             aria-label={variation ? `Add ${qty} ${variation.name.trim() || item.name} to cart` : "Choose an option first"}

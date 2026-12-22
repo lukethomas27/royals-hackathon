@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStandByLocationId } from "@/lib/square/locations";
+import { getCustomerStand } from "@/lib/square/customerStands";
 import { createOrder, cancelOrder } from "@/lib/square/orders";
 import { chargeOrder, markZeroOrderPaid, PaymentDeclinedError } from "@/lib/square/payments";
 import { isPromoCodeValid, normalizePromoCode } from "@/lib/square/promo";
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
   if (!body.customerPhone || !PHONE_RE.test(body.customerPhone)) {
     return NextResponse.json({ error: "A valid phone number is required." }, { status: 400 });
   }
-  const stand = await getStandByLocationId(body.locationId);
+  const stand = await getCustomerStand(body.locationId);
   if (!stand) {
     return NextResponse.json({ error: "Unknown stand." }, { status: 400 });
   }
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
     if (!validation.ok) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
-    seat = body.seat;
+    seat = { section: body.seat.section.trim(), row: body.seat.row.trim(), seat: body.seat.seat.trim() };
   }
 
   let order;
@@ -113,6 +113,7 @@ export async function POST(req: NextRequest) {
       lineItems: cartLines.map((l) => ({
         catalogObjectId: l.variation.id,
         quantity: String(l.quantity),
+        modifiers: l.modifiers,
       })),
       fulfillmentType: stand.role === "in_seat" ? "DELIVERY" : "PICKUP",
       seat,

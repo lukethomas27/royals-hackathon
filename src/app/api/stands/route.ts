@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { getMenu } from "@/lib/square/catalog";
-import { getStands } from "@/lib/square/locations";
+import { getCustomerStands } from "@/lib/square/customerStands";
 import { fanStandName } from "@/lib/square/standNames";
 import { getInSeatPhysicalSection } from "@/lib/square/config";
 import { isSquareConfigured } from "@/lib/square/client";
@@ -93,7 +93,7 @@ async function summaryByLocation(locationIds: string[]): Promise<Record<string, 
 }
 
 export async function GET() {
-  const stands = await getStands();
+  const stands = await getCustomerStands();
   const summaries = await summaryByLocation(stands.map((s) => s.locationId));
   const withState = await Promise.all(
     stands.map(async (s) => {

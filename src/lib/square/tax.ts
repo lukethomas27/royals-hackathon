@@ -43,6 +43,7 @@ export interface CartLine {
   item: SquareCatalogItem;
   variation: SquareCatalogItemVariation;
   quantity: number;
+  modifiers?: import("./types").ModifierSelection[];
 }
 
 export interface AlcoholLimitResult {
